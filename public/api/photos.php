@@ -23,7 +23,7 @@ if (!$speciesKey) {
 }
 
 // New photos reach GBIF slowly: a list from the last day is answered from the cache
-$cacheKey = "photos7:$speciesKey";   // photos2: animal photos first; photos3: no dead animals; photos4: smaller photos (17 Nov); photos5/6: no droppings or museum specimens, marked photos first (#25); photos7: museum photos when there is no other photo (20 Nov)
+$cacheKey = "photos8:$speciesKey";   // photos8: evidence lists (7 Dec); photos2: animal photos first; photos3: no dead animals; photos4: smaller photos (17 Nov); photos5/6: no droppings or museum specimens, marked photos first (#25); photos7: museum photos when there is no other photo (20 Nov)
 if ($cached = cache_get($cacheKey, 86400)) {
     echo json_encode($cached);
     exit;
@@ -47,8 +47,13 @@ foreach ($lists as $data) {
         $sighting = in_array($r['basisOfRecord'] ?? '', ['HUMAN_OBSERVATION', 'MACHINE_OBSERVATION', 'OBSERVATION'], true);
         // No photos of droppings, hair or tracks either (#25, 19 Nov): iNaturalist marks them
         // "evidenceOfPresence" in dynamicProperties; only "organism" is the animal itself
-        $evidence = strtolower(json_decode($r['dynamicProperties'] ?? '', true)['evidenceOfPresence'] ?? '');
-        if ($evidence !== '' && $evidence !== 'organism') continue;
+        // The value can also be a list, e.g. ["scat","track"] (7 Dec: it stopped the photos of the
+        // Eurasian otter with a PHP error), so every value must be "organism"
+        $props = json_decode($r['dynamicProperties'] ?? '', true);
+        $found = is_array($props) ? ($props['evidenceOfPresence'] ?? []) : [];
+        $found = array_map(fn($v) => strtolower((string)$v), array_filter((array)$found, 'is_scalar'));
+        $evidence = $found === ['organism'] ? 'organism' : ($found ? 'other' : '');
+        if ($evidence === 'other') continue;
         $m = $r['media'][0] ?? [];
         $url = smaller_photo($m['identifier'] ?? '');
         if (!str_starts_with($url, 'http') || isset($photos[$url]) || isset($museum[$url])) continue;
