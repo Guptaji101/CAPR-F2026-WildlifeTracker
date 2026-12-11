@@ -30,6 +30,14 @@ if ($known = korean_place($q)) {
     exit;
 }
 
+// A national park by its English name, with or without "National Park", needs no search service
+// either (12 Dec): "Jirisan" found Girisan, a place near Tongyeong. Before the cache, because the
+// wrong place may still be saved there.
+if ($park = national_park($q)) {
+    echo json_encode($park);
+    exit;
+}
+
 // Places don't move: a place found in the last 30 days is answered from the cache.
 // (Nominatim's usage policy also asks apps to cache results instead of asking again.)
 $cacheKey = 'geo2:' . mb_strtolower($q);   // geo2: answers from Photon without roads (#28)
@@ -116,6 +124,21 @@ function get_json(string $url): array
     curl_close($ch);
     $data = ($raw !== false && $code === 200) ? json_decode($raw, true) : null;
     return [$data, is_array($data)];
+}
+
+// The national park with this name ("jirisan", "Jirisan National Park"), or null. A town with the
+// same name goes first: "Gyeongju" is the city, "Gyeongju National Park" the park.
+function national_park(string $q): ?array
+{
+    $q = preg_replace('/\s+/', ' ', mb_strtolower($q));
+    $list = json_decode(@file_get_contents(__DIR__ . '/../data/korea-places.json') ?: '[]', true) ?: [];
+    $park = null;
+    foreach ($list as $p) {
+        $name = mb_strtolower($p['name']);
+        if ($p['kind'] === 'town' && $name === $q) return null;
+        if (in_array($name, [$q, "$q national park"], true) && str_ends_with($name, ' national park')) $park = $p;
+    }
+    return $park ? built_in_place($park['name']) : null;
 }
 
 // The place of the built-in list with exactly this name, else the first whose name starts with it

@@ -34,7 +34,8 @@ $museum = [];   // photos of museum specimens and samples: only used when there 
 // Photos taken in South Korea first; if there are too few, photos from anywhere. Both lists are
 // asked for at the same time (17 Nov), which is about twice as fast as one after the other.
 $lists = gbif_get_many(array_map(fn($where) => GBIF . '/occurrence/search?' . http_build_query(
-    ['taxonKey' => $speciesKey, 'mediaType' => 'StillImage', 'limit' => 40] + $where), [['country' => 'KR'], []]));
+    ['taxonKey' => $speciesKey, 'mediaType' => 'StillImage', 'limit' => 40] + $where), [['country' => 'KR'], []]),
+    30);   // up to 30 seconds (12 Dec): on slow days GBIF needs more than the usual 15
 foreach ($lists as $data) {
     foreach ($data['results'] ?? [] as $r) {
         // No photos of dead animals (17 Nov): GBIF marks them "vitality: dead" (in Korea often
@@ -83,6 +84,17 @@ usort($photos, fn($x, $y) => $y['animal'] <=> $x['animal']);
 $photos = array_slice($photos, 0, MAX_PHOTOS);
 foreach ($photos as &$p) unset($p['animal']);
 unset($p);
+// No photos because GBIF did not answer in time (12 Dec): older saved photos (up to 30 days) are
+// better than none. Without them the page is told to try again, not that there are no photos.
+if (!$photos && in_array(null, $lists, true)) {
+    if ($old = cache_get($cacheKey, 30 * 86400)) {
+        echo json_encode($old);
+        exit;
+    }
+    http_response_code(503);
+    echo json_encode(['error' => 'GBIF is slow right now, so the photos could not be loaded. Please try again in a minute.']);
+    exit;
+}
 $answer = ['photos' => $photos];
 if ($photos) cache_put($cacheKey, $answer);   // an empty list (e.g. GBIF unreachable) is asked again next time
 echo json_encode($answer);

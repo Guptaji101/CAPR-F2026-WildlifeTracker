@@ -1026,12 +1026,12 @@ async function loadSightings() {
         // A search already made in this tab is shown at once from memory
         const data = cached || await safeJsonFetch(url);
         if (searchId !== state.searchId) return;   // a newer search has started
-        if (!data.fallback) rememberSightings(url, data);
+        if (!data.fallback && !data.partial) rememberSightings(url, data);
         await loadAnimalList();   // for the clean English names (already loaded after the first search)
         if (searchId !== state.searchId) return;
         // a fresh copy each time, with the clean English name
         state.sightings = (data.results || []).map(r => ({ ...r, commonName: cleanCommonName(r) }));
-        state.total = data.fallback ? 0 : (data.total || 0);   // all records of the area (GBIF count)
+        state.total = data.fallback || data.partial ? 0 : (data.total || 0);   // all records of the area (GBIF count)
         state.page = 0;
         const place = ($('location-input').value || state.currentLocationName || 'this place').split(',')[0];
         // The message names what the user searched: their keyword ("boar"), or the animal they picked
@@ -1053,6 +1053,10 @@ async function loadSightings() {
         if (data.fallback) {
             // NFR-04: GBIF was unreachable, so the server sent its built-in sample records
             showToast('GBIF is unreachable — showing sample data (filters not applied)', 'error');
+        }
+        if (data.partial) {
+            // GBIF stopped answering halfway (12 Dec): the server sent what had arrived
+            showToast('GBIF is slow right now, so some sightings are missing. Please search again in a minute.', 'error');
         }
         if (state.sightings.length) selectSighting(0, { fly: false });
     } catch (err) {

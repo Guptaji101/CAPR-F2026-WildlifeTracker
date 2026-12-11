@@ -58,14 +58,15 @@ if ($from && $to && $from > $to) {
 // few hours.)
 // ("sightings7": cleaner place names and no records with flagged coordinates since 16 Nov, no
 // eBird location numbers since 17 Nov; "sightings8": right totals with an old From date
-// since 18 Nov; older cached answers are not reused)
+// since 18 Nov; "sightings9": only complete answers since 12 Dec; older cached answers are not
+// reused)
 // nearest=1 (24 Nov, an animal search): if nothing is found inside the radius, the answer also says
 // where the nearest sighting of that animal is, or null when no sighting in South Korea has a location
 $nearest  = !empty($_GET['nearest']) && $taxa;
 // korea=1 ("See … on the map" in the Encyclopedia): the animal in all of South Korea, whatever the
 // place and radius. Only for an animal search (taxa).
 $allKorea = !empty($_GET['korea']) && $taxa;
-$cacheKey = 'sightings8:' . json_encode([...($allKorea ? ['KR'] : [$lat, $lng, $radius]), $taxa, $from, $to, $limit])
+$cacheKey = 'sightings9:' . json_encode([...($allKorea ? ['KR'] : [$lat, $lng, $radius]), $taxa, $from, $to, $limit])
     . ($nearest ? ':nearest2' : '');
 if ($cached = cache_get($cacheKey, 6 * 3600)) {
     echo json_encode($cached);
@@ -79,6 +80,13 @@ $data = gbif_search_nearby($lat, $lng, $radius, $taxa, $from, $to, $limit, $allK
 if (isset($data['error']) && empty($data['fallback'])) {
     http_response_code(502);
     echo json_encode(['error' => $data['error']]);
+    exit;
+}
+
+// GBIF did not answer, or stopped halfway (12 Dec): a complete answer saved in the last 7 days is
+// better than sample data or a part of the sightings
+if ((!empty($data['fallback']) || !empty($data['partial'])) && ($old = cache_get($cacheKey, 7 * 86400))) {
+    echo json_encode($old);
     exit;
 }
 
@@ -142,6 +150,8 @@ $response = ['count' => count($results), 'total' => $data['count'] ?? count($res
 if (!empty($data['fallback'])) {
     $response['fallback'] = true;
     $response['reason']   = $data['error'];
+} elseif (!empty($data['partial'])) {
+    $response['partial'] = true;   // not cached, so the next search asks GBIF for the rest
 } else {
     $complete = true;
     if ($nearest && !$results) {

@@ -65,18 +65,22 @@ async function openPhotoViewer({ url, title, speciesKey, credit, license, record
     if (!dlg.open) dlg.showModal();
     if (!speciesKey) return;
 
-    let more = [];
+    let more = [], problem = '';
     try {
         const res = await fetch(`api/photos.php?speciesKey=${speciesKey}`);
-        more = (await res.json()).photos || [];
-    } catch { /* no more photos: the first one stays */ }
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        more = data.photos || [];
+    } catch {   // no more photos: the first one stays
+        problem = 'GBIF is slow right now. Please close this window and try again in a minute.';
+    }
     if (viewer.speciesKey !== speciesKey || !dlg.open) return;   // closed, or opened for another species
 
     // The photo that was clicked stays first (with its credit if GBIF has it); the others follow
     const same = p => url && viewerSize(p.url, 'large') === viewerSize(url, 'large');
     viewer.photos = url ? [more.find(same) || first, ...more.filter(p => !same(p))] : more;
     showViewerPhoto(viewer.index);
-    showThumbs(viewer.photos.length > 1 ? '' : 'No other photos of this animal on GBIF yet.');
+    showThumbs(viewer.photos.length > 1 ? '' : problem || 'No other photos of this animal on GBIF yet.');
 }
 
 function showViewerPhoto(index) {

@@ -75,7 +75,7 @@ function gbif_occurrence_records(string $url, int $want, float $deadline): array
     if (isset($pages[0]['error'])) return $pages[0];
     $records = [];
     foreach ($pages as $page) $records = array_merge($records, $page['results'] ?? []);
-    return ['count' => $pages[0]['count'] ?? 0, 'results' => $records];
+    return ['count' => $pages[0]['count'] ?? 0, 'results' => $records, 'partial' => count($pages) < count($handles)];
 }
 
 // cURL settings for a GBIF request with $left seconds to go. GBIF does not compress its answers
@@ -127,6 +127,7 @@ function gbif_search_nearby(
     $deadline = microtime(true) + 40;
     $results = [];
     $total = 0;
+    $partial = false;   // true = GBIF stopped answering before everything arrived (12 Dec)
     foreach ($windows as $i => $range) {
         // Without From/To dates the last request has no date filter, so records without a date
         // still count and can be shown (55 of 93 deer records near Ulsan have none). It also gives
@@ -142,7 +143,10 @@ function gbif_search_nearby(
         $want = $open ? ($missing > 0 ? $limit : 0) : $missing;
         $json = gbif_occurrence_records($url, $want, $deadline);
         if (isset($json['error'])) {
-            if ($i > 0) break;   // the newer records arrived: show them rather than sample data
+            if ($results) {   // the newer records arrived: show them rather than sample data
+                $partial = true;
+                break;
+            }
             if (!empty($json['rejected'])) return ['error' => $json['error']];
             // GBIF unreachable: return sample fallback (NFR-04)
             return [
@@ -152,6 +156,7 @@ function gbif_search_nearby(
                 'count'     => 5,
             ];
         }
+        if (!empty($json['partial'])) $partial = true;   // a page of records is missing
         // The open request counts every record, the windows only their own part
         $total = $open ? ($json['count'] ?? 0) : $total + ($json['count'] ?? 0);
         foreach ($json['results'] ?? [] as $r) $results[$r['key'] ?? count($results)] ??= $r;   // no repeats
@@ -161,7 +166,7 @@ function gbif_search_nearby(
     // without a date go last) and keep the number of records asked for
     $results = array_values($results);
     usort($results, fn($a, $b) => strcmp($b['eventDate'] ?? '', $a['eventDate'] ?? ''));
-    return ['count' => $total, 'results' => array_slice($results, 0, $limit)];
+    return ['count' => $total, 'results' => array_slice($results, 0, $limit), 'partial' => $partial];
 }
 
 // The date windows of a sightings search, newest first, as GBIF eventDate ranges ("from,to"; "*"
@@ -345,13 +350,16 @@ function gbif_get(string $url, ?int &$status = null): ?array {
 // Several GBIF requests at the same time (17 Nov): photos.php and the "extras" (Listen, When to see
 // it) asked GBIF 2–3 times one after another, which took about 4 seconds the first time an animal
 // was opened. Sent together they take as long as the slowest one. Answers come back with the same
-// keys as $urls; a request that fails gives null, like gbif_get.
-function gbif_get_many(array $urls): array {
+// keys as $urls; a request that fails gives null, like gbif_get. $seconds = how long to wait: a
+// request also counts as stalled only after that time, because a busy GBIF can need more than 8
+// seconds before its first byte arrives (12 Dec).
+function gbif_get_many(array $urls, int $seconds = 15): array {
     $mh = curl_multi_init();
     $handles = [];
     foreach ($urls as $k => $url) {
         $ch = curl_init($url);
-        curl_setopt_array($ch, gbif_curl_options(15));
+        curl_setopt_array($ch, gbif_curl_options($seconds));
+        if ($seconds > 15) curl_setopt($ch, CURLOPT_LOW_SPEED_TIME, $seconds);
         curl_multi_add_handle($mh, $ch);
         $handles[$k] = $ch;
     }
