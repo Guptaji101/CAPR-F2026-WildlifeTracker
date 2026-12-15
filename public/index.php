@@ -64,7 +64,25 @@ $page = 'map';
                     <!-- Place suggestions while typing (api/places.php), like the animal suggestions below -->
                     <div class="animal-suggest" id="location-suggest" role="listbox" aria-label="Place suggestions" hidden></div>
                 </div>
-                <h3 class="side-subtitle"><i class="fa-solid fa-crosshairs"></i> Search Radius</h3>
+            </section>
+
+            <!-- Right under the place search, so new users see it at once (team rehearsal, 15 Dec) -->
+            <section class="side-section">
+                <h3 class="side-title"><i class="fa-solid fa-paw"></i> Find an Animal</h3>
+                <div class="suggest-wrap">
+                    <div class="search-box">
+                        <button type="button" class="search-btn" id="animal-btn" aria-label="Find animal"><i class="fa-solid fa-magnifying-glass"></i></button>
+                        <label for="animal-input" class="sr-only">Animal name</label>
+                        <input type="text" id="animal-input" placeholder="Search an animal"
+                               autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="animal-suggest">
+                    </div>
+                    <!-- Suggestions while typing. It drops down over the sections below, like a search engine's suggestions. -->
+                    <div class="animal-suggest" id="animal-suggest" role="listbox" aria-label="Animal suggestions" hidden></div>
+                </div>
+            </section>
+
+            <section class="side-section">
+                <h3 class="side-title"><i class="fa-solid fa-crosshairs"></i> Search Radius</h3>
                 <div class="chips radius-chips" role="group" aria-label="Search radius">
                     <button class="chip" data-radius="5">5 km</button>
                     <button class="chip active" data-radius="10">10 km</button>
@@ -79,9 +97,6 @@ $page = 'map';
                     <button class="chip" data-place="Seoul">Seoul</button>
                     <button class="chip" data-place="Jeju">Jeju Island</button>
                     <button class="chip active" data-place="Ulsan">Ulsan</button>
-                    <button class="chip" data-place="Hallasan">Hallasan</button>
-                    <button class="chip" data-place="Seoraksan">Seoraksan</button>
-                    <button class="chip" data-place="Suncheon Bay">Suncheon Bay</button>
                 </div>
 
                 <!-- One tap, like the radius (was a folded "Filters" dropdown) -->
@@ -97,20 +112,6 @@ $page = 'map';
                     <label for="limit-range">Or choose any number: <b id="limit-value">75</b> records</label>
                     <input type="range" id="limit-range" min="30" max="1000" step="5" value="75">
                     <p class="limit-hint">More than 300 records can take 20–40 seconds to load.</p>
-                </div>
-            </section>
-
-            <section class="side-section">
-                <h3 class="side-title"><i class="fa-solid fa-paw"></i> Find an Animal</h3>
-                <div class="suggest-wrap">
-                    <div class="search-box">
-                        <button type="button" class="search-btn" id="animal-btn" aria-label="Find animal"><i class="fa-solid fa-magnifying-glass"></i></button>
-                        <label for="animal-input" class="sr-only">Animal name</label>
-                        <input type="text" id="animal-input" placeholder="Search an animal"
-                               autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="animal-suggest">
-                    </div>
-                    <!-- Suggestions while typing. It drops down over the sections below, like a search engine's suggestions. -->
-                    <div class="animal-suggest" id="animal-suggest" role="listbox" aria-label="Animal suggestions" hidden></div>
                 </div>
             </section>
 

@@ -466,13 +466,10 @@ function pickPlace(btn) {
 // The Quick Locations with their coordinates (the points api/geocode.php found for them), so a
 // click goes there at once without asking the geocoder first (16 Nov)
 const QUICK_PLACES = {
-    'Busan':        [35.1799528, 129.0752365, 'Busan, South Korea'],
-    'Seoul':        [37.5666791, 126.9782914, 'Seoul, South Korea'],
-    'Jeju':         [33.4887737, 126.4987083, 'Jeju, South Korea'],
-    'Ulsan':        [35.5391697, 129.3119136, 'Ulsan, South Korea'],
-    'Hallasan':     [33.361431, 126.529419, 'Hallasan, Jeju, South Korea'],
-    'Seoraksan':    [38.1340905, 128.4172172, 'Seoraksan National Park, South Korea'],
-    'Suncheon Bay': [34.9266193, 127.510122, 'Suncheon Bay National Garden, Suncheon, South Korea'],
+    'Busan': [35.1799528, 129.0752365, 'Busan, South Korea'],
+    'Seoul': [37.5666791, 126.9782914, 'Seoul, South Korea'],
+    'Jeju':  [33.4887737, 126.4987083, 'Jeju, South Korea'],
+    'Ulsan': [35.5391697, 129.3119136, 'Ulsan, South Korea'],
 };
 
 function quickSelect(place, elem) {

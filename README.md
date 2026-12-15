@@ -20,7 +20,7 @@ students, hikers, eco-clubs and anyone curious about the wildlife around them. N
 ## Features
 **Map page**
 - Search a place in South Korea (with suggestions while typing), pick a Quick Location
-  (Busan, Seoul, Jeju Island, Seoraksan, …) or use **Locate Me** (a blue dot shows where you are).
+  (Busan, Seoul, Jeju Island, Ulsan) or use **Locate Me** (a blue dot shows where you are).
 - See the animals recorded within 5–100 km as color-coded pins and in a table with photos.
 - Filter by animal group (mammals, birds, reptiles, amphibians, fish, invertebrates), date and
   number of records, then press **Search sightings**.
