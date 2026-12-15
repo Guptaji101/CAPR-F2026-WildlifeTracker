@@ -1,45 +1,48 @@
 # WildTrack for Android
 
-An Android Studio project that shows the WildTrack website as a phone app.
-The app opens https://wildtrack-lq88.onrender.com full-screen in a WebView, so it always
-matches the website: there is no second copy of the map or the Encyclopedia to keep up to date.
+A native Android app (Kotlin + Jetpack Compose) that shows which animals have been recorded near
+a place in South Korea. It reads live data over the internet from the WildTrack API (the PHP
+endpoints in `public/api/` of the website), which gets its records from GBIF and Wikipedia.
 
-## What the app adds
-- App icon (green paw) and a splash screen.
-- A loading screen. After 6 seconds it explains that the free server is waking up
-  (the first visit can take up to a minute).
-- **Locate Me** uses the phone's GPS. Android asks for location access the first time.
-- The phone's **Back** button goes to the previous page, then closes the app.
-- Links to GBIF, Wikipedia and other sites open in the phone's browser.
-- An offline screen with a **Try again** button when the website can't be reached.
-- Pull down to refresh on the Encyclopedia (not on the map, where dragging moves the map).
+## Screens
+- **Nearby:** sightings around a place, with place search, Use my location (GPS), quick locations,
+  distance (5–100 km) and animal-group filters. Each record opens its Species Profile or a map app.
+- **Encyclopedia:** the 12 most-recorded animals of each group in South Korea.
+- **Species Profile:** photo, Wikipedia description, IUCN conservation status, classification,
+  links to Wikipedia and GBIF.
+
+## Architecture
+```
+UI layer (Compose screens)  ──events──▶  ViewModel (StateFlow)  ──▶  Data layer  ──HTTPS──▶  WildTrack API
+            ◀────────────── UI state ───────────┘                (repository + Retrofit)
+```
+| Package | What is in it |
+|---------|---------------|
+| `data/remote` | `WildTrackApiService` (Retrofit) and the JSON DTOs |
+| `data/model` | App models: `Sighting`, `Species`, `Place`, `AnimalGroup` |
+| `data` | `WildTrackRepository` (interface + network version) and `AppContainer` |
+| `ui/sightings`, `ui/encyclopedia`, `ui/species` | One screen and its ViewModel each |
+| `ui/components`, `ui/theme` | Shared composables and the Material 3 theme |
 
 ## Open and run it
-1. Install [Android Studio](https://developer.android.com/studio) (Ladybug or newer).
+1. Install [Android Studio](https://developer.android.com/studio) (Meerkat or newer).
 2. **File → Open…** and choose this `android` folder (not the whole repository).
-3. Wait for Gradle sync to finish. Android Studio downloads what it needs the first time.
-4. Make a phone in **Device Manager** (for example Pixel 8, Android 14), or plug in a phone
-   with USB debugging on.
-5. Press **Run ▶**.
+3. Wait for Gradle sync. Android Studio downloads what it needs the first time.
+4. Make a phone in **Device Manager** (for example Pixel 8, Android 14), then press **Run ▶**.
 
-To test Locate Me in the emulator: **⋮ (Extended controls) → Location**, put in a place
-in South Korea (for example Seoul: 37.5665, 126.9780) and press **Set location**.
+The first search can take up to a minute: the free server sleeps when nobody uses it.
+To test **Use my location** in the emulator: **⋮ (Extended controls) → Location**, enter Seoul
+(37.5665, 126.9780) and press **Set location**.
 
-## Use your own computer's website (XAMPP)
-In `gradle.properties`, change `wildtrack.url` to
-`http://10.0.2.2/CAPR-F2026-WildlifeTracker/public/` and run again.
-(10.0.2.2 is your computer, as the emulator sees it.) Locate Me only works on the
-live HTTPS website, because WebView gives the location only to secure sites.
+## Tests
+`./gradlew testDebugUnitTest` runs 14 unit tests (ViewModels with a fake repository, the
+repository with a fake API). GitHub Actions runs them and builds the APK on every change
+to this folder (Actions tab → "Android app" → Artifacts → `wildtrack-app`).
 
-## Build an APK to share
-**Build → Build App Bundle(s) / APK(s) → Build APK(s)**. Android Studio shows a link to
-`app/build/outputs/apk/debug/app-debug.apk`, which you can copy to an Android phone.
+## Use your own computer's API (XAMPP)
+In `gradle.properties`, set
+`wildtrack.apiUrl=http://10.0.2.2/CAPR-F2026-WildlifeTracker/public/api/` and run again.
 
-## Files
-| File | What it does |
-|------|-------------|
-| `app/src/main/java/com/wildtrack/app/MainActivity.kt` | The WebView, GPS permission, Back button, loading and offline screens |
-| `app/src/main/res/layout/activity_main.xml` | The screen layout |
-| `app/src/main/AndroidManifest.xml` | App name, icon, permissions (internet, location) |
-| `app/build.gradle.kts` | Android versions (min Android 8.0, target Android 15) and libraries |
-| `gradle.properties` | `wildtrack.url`, the website the app opens |
+## Submitting the project as a ZIP
+Close Android Studio, delete the `build`, `app/build` and `.gradle` folders (they are rebuilt
+automatically and make the ZIP large), then compress the `android` folder.
