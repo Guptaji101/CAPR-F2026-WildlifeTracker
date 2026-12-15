@@ -1,0 +1,11 @@
+<resources>
+    <color name="green_900">#14532D</color>
+    <color name="green_700">#1B6B45</color>
+    <color name="green_600">#1F7A4F</color>
+    <color name="green_50">#F0F7F2</color>
+    <color name="ink">#1E293B</color>
+    <color name="muted">#56657A</color>
+    <color name="bg">#F6F8F7</color>
+    <color name="white">#FFFFFF</color>
+    <color name="ic_launcher_background">#1F7A4F</color>
+</resources>

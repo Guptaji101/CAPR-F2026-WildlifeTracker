@@ -1,0 +1,17 @@
+<resources>
+    <style name="Theme.WildTrack" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/green_600</item>
+        <item name="colorPrimaryDark">@color/green_900</item>
+        <item name="colorAccent">@color/green_600</item>
+        <item name="android:statusBarColor">@color/green_900</item>
+        <item name="android:navigationBarColor">@color/white</item>
+        <item name="android:windowBackground">@color/bg</item>
+    </style>
+
+    <!-- Splash screen shown while the app starts -->
+    <style name="Theme.WildTrack.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/green_600</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_paw</item>
+        <item name="postSplashScreenTheme">@style/Theme.WildTrack</item>
+    </style>
+</resources>

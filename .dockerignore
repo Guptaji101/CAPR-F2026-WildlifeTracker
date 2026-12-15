@@ -7,3 +7,4 @@ config/config.php
 docs
 sql
 *.md
+android

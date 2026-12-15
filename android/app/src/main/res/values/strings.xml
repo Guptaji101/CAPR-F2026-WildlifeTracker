@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">WildTrack</string>
+    <string name="loading">Loading WildTrack…</string>
+    <string name="loading_slow">Waking up the server. The first visit can take up to a minute…</string>
+    <string name="offline_title">Can\'t reach WildTrack</string>
+    <string name="offline_message">Check your internet connection and try again.</string>
+    <string name="retry">Try again</string>
+    <string name="location_denied">Locate Me needs location access. You can still search for a place.</string>
+    <string name="no_app_for_link">No app can open this link.</string>
+</resources>

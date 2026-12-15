@@ -51,6 +51,11 @@ Works on phones, tablets and desktops, and with the keyboard and screen readers.
 - Maps: © OpenStreetMap contributors, Esri
 - Sighting photos: mostly iNaturalist observers, via GBIF
 
+## Android app
+The `android/` folder is an Android Studio project that shows WildTrack as a phone app
+(the website in a WebView, with GPS for Locate Me, a splash screen and an offline screen).
+See [android/README.md](android/README.md) for how to open and run it.
+
 ## Run it on your computer
 1. Install [XAMPP](https://www.apachefriends.org) and start **Apache** (MySQL is optional).
 2. Put this folder in `C:\xampp\htdocs\` (for example with GitHub Desktop → Clone).
