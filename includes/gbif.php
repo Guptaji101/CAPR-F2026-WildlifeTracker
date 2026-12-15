@@ -36,47 +36,8 @@ function gbif_class(array $r): ?string {
 }
 
 // The most records one sightings search may load. GBIF sends at most 300 per request, so above 300
-// they come in pages (gbif_occurrence_records), fetched at the same time.
+// they come in pages (gbif_pages), fetched at the same time.
 const GBIF_MAX_RECORDS = 1000;
-
-// Up to $want records of one search (0 = only the count). GBIF sends at most 300 records per
-// request, and each request arrives at only about 140 KB/s (300 records ≈ 2 MB ≈ 14 s, measured
-// 9 Nov 2026). So a larger number is asked for in pages of 300 ("offset") all at the same time
-// (curl_multi): 1000 records then take about as long as 300. Up to 300 records: one request with
-// retries, as before. If the first page fails, it is tried again with retries; another page that
-// fails is left out.
-function gbif_occurrence_records(string $url, int $want, float $deadline): array
-{
-    if ($want <= 300) return gbif_occurrence_request($url . '&limit=' . $want . '&offset=0', $deadline);
-
-    $mh = curl_multi_init();
-    $handles = [];
-    for ($offset = 0; $offset < $want; $offset += 300) {
-        $ch = curl_init($url . '&limit=' . min(300, $want - $offset) . '&offset=' . $offset);
-        curl_setopt_array($ch, gbif_curl_options(max(3, (int)floor($deadline - microtime(true)))));
-        curl_multi_add_handle($mh, $ch);
-        $handles[$offset] = $ch;
-    }
-    do {
-        $status = curl_multi_exec($mh, $running);
-        if ($running) curl_multi_select($mh);
-    } while ($running && $status === CURLM_OK);
-    $pages = [];
-    foreach ($handles as $offset => $ch) {
-        $page = json_decode((string)curl_multi_getcontent($ch), true);
-        if (curl_getinfo($ch, CURLINFO_HTTP_CODE) === 200 && $page) $pages[$offset] = $page;
-        curl_multi_remove_handle($mh, $ch);
-        curl_close($ch);
-    }
-    curl_multi_close($mh);
-
-    // The first page gives the total; without it, ask for it once more with retries
-    $pages[0] ??= gbif_occurrence_request($url . '&limit=300&offset=0', $deadline);
-    if (isset($pages[0]['error'])) return $pages[0];
-    $records = [];
-    foreach ($pages as $page) $records = array_merge($records, $page['results'] ?? []);
-    return ['count' => $pages[0]['count'] ?? 0, 'results' => $records, 'partial' => count($pages) < count($handles)];
-}
 
 // cURL settings for a GBIF request with $left seconds to go. GBIF does not compress its answers
 // (150 records ≈ 1 MB), so on a slow connection a good answer can take 10–20 seconds to arrive: a
@@ -96,106 +57,208 @@ function gbif_curl_options(int $left): array
     ];
 }
 
+// The animal groups of the Map page with their GBIF keys (the same keys as GROUPS in app.js)
+const ANIMAL_GROUP_KEYS = [
+    'mammals'       => [359],
+    'birds'         => [212],
+    'reptiles'      => [11592253, 11418114, 11493978],
+    'amphibians'    => [131],
+    'fish'          => [204, 121, 119, 11881065],
+    'invertebrates' => [54, 52, 42, 43, 50, 53, 108, 105, 5967481, 55, 110, 91, 64, 74, 22, 5959089, 14, 63, 51, 5963150, 75, 356, 207],
+];
+
+// The sightings near a place (15 Dec: rewritten). Before, the first 75 records of "the last 11
+// months" were taken, but GBIF does not sort by date: near Ulsan no mammal was shown, although
+// deer were seen later than every animal in the list. Now, in three steps:
+//   1. ask GBIF for the dates and the number of records of each animal group (no records yet);
+//   2. share the list fairly between the groups (gbif_shares), so every group that lives there appears;
+//   3. load the newest records of each group and choose different species first (gbif_mix_species).
 function gbif_search_nearby(
     float $lat, float $lng, float $radiusKm = 10,
     array $taxonKeys = [], ?string $fromDate = null,
     ?string $toDate = null, int $limit = 50, bool $allKorea = false
 ): array {
-    $cfg = gbif_config();
+    $deadline = microtime(true) + 40;   // for all requests together
     $limit = min($limit, GBIF_MAX_RECORDS);
-    $safeRadius = min($radiusKm, 100); // GBIF geoDistance accepts up to 100km cleanly
-
-    // The circle around the place, or all of South Korea ("See … on the map", 24 Nov)
-    $area = $allKorea ? ['country' => 'KR'] : ['geoDistance' => $lat . ',' . $lng . ',' . $safeRadius . 'km'];
-    $query = http_build_query($area + [
+    // The circle around the place (GBIF accepts up to 100 km), or all of South Korea ("See … on the map", 24 Nov)
+    $area = $allKorea ? ['country' => 'KR'] : ['geoDistance' => $lat . ',' . $lng . ',' . min($radiusKm, 100) . 'km'];
+    $base = gbif_config()['base_url'] . '/occurrence/search?' . http_build_query($area + [
         'hasCoordinate' => 'true',
         // Records whose coordinates GBIF flagged as wrong (swapped, zero, outside the country) are
         // left out, so no pin lands in the sea or in the wrong place (16 Nov)
         'hasGeospatialIssue' => 'false',
         'kingdomKey'    => 1,
     ]);
-    // GBIF ORs repeated taxonKey parameters, so several animal groups can be requested at once
-    foreach (gbif_expand_taxa($taxonKeys) as $key) $query .= '&taxonKey=' . (int)$key;
+    $today = date('Y-m-d');
+    $period = $fromDate || $toDate ? '&eventDate=' . urlencode(($fromDate ?: '*') . ',' . ($toDate ?: $today)) : '';
 
-    // Newest records first. GBIF cannot sort by date: it returns records in its own order (near
-    // Busan on 9 Nov 2026 the first 300 were from January to May, though records up to November
-    // existed). So ask for the newest dates first, each time only for as many records as are
-    // still missing (0 = just the count). gbif_date_windows() says which dates each request asks.
-    $windows = gbif_date_windows($fromDate, $toDate);
+    // The parts of the list: one per animal group, or a single part for an animal search ("deer")
+    $parts = [];
+    foreach (ANIMAL_GROUP_KEYS as $group => $keys) {
+        $keys = $taxonKeys ? array_intersect($keys, $taxonKeys) : $keys;
+        if ($keys) $parts[$group] = $keys;
+    }
+    if (array_diff($taxonKeys, array_merge(...array_values(ANIMAL_GROUP_KEYS)))) $parts = ['animals' => $taxonKeys];
+    $urls = [];
+    foreach ($parts as $name => $keys) {
+        $urls[$name] = $base;
+        // GBIF ORs repeated taxonKey parameters
+        foreach (gbif_expand_taxa(array_values($keys)) as $key) $urls[$name] .= '&taxonKey=' . (int)$key;
+    }
 
-    // One deadline for all requests together: at most 40 seconds, as before
-    $deadline = microtime(true) + 40;
-    $results = [];
-    $total = 0;
-    $partial = false;   // true = GBIF stopped answering before everything arrived (12 Dec)
-    foreach ($windows as $i => $range) {
-        // Without From/To dates the last request has no date filter, so records without a date
-        // still count and can be shown (55 of 93 deer records near Ulsan have none). It also gives
-        // the full total. It may repeat records of the earlier windows, so it asks for enough
-        // extra records to cover those repeats; they are removed below.
-        $open = !$fromDate && !$toDate && $i === count($windows) - 1;
-        $missing = $limit - count($results);
-        // With From/To dates, once enough records have arrived the older windows are only counted:
-        // one request counts all of them together instead of one each (18 Nov; a long range has 9)
-        $rest = $missing <= 0 && ($fromDate || $toDate) && $i < count($windows) - 1;
-        if ($rest) $range = explode(',', end($windows))[0] . ',' . explode(',', $range)[1];
-        $url = $cfg['base_url'] . '/occurrence/search?' . $query . ($open ? '' : '&eventDate=' . urlencode($range));
-        $want = $open ? ($missing > 0 ? $limit : 0) : $missing;
-        $json = gbif_occurrence_records($url, $want, $deadline);
-        if (isset($json['error'])) {
-            if ($results) {   // the newer records arrived: show them rather than sample data
-                $partial = true;
+    // Step 1: the number of records of each part, and how many on each date (a GBIF "facet").
+    // 'all' = the total of every animal, also the few that GBIF puts in no group.
+    $ask = array_map(fn($u) => $u . $period . '&limit=0&facet=eventDate&facetLimit=1000', $urls);
+    if (!$taxonKeys) $ask['all'] = $base . $period . '&limit=0';
+    $info = gbif_get_all($ask, $deadline);
+    $partial = in_array(null, $info, true);
+    $info = array_filter($info);
+    if (!array_intersect_key($info, $parts)) {
+        $test = gbif_occurrence_request($base . $period . '&limit=0', $deadline);
+        if (!empty($test['rejected'])) return ['error' => $test['error']];
+        // GBIF unreachable: return sample fallback (NFR-04)
+        return [
+            'error'     => $test['error'] ?? 'GBIF did not answer',
+            'fallback'  => true,
+            'results'   => gbif_sample_fallback($lat, $lng),
+            'count'     => 5,
+        ];
+    }
+    $counts = $dates = $again = [];
+    foreach ($parts as $name => $keys) {
+        if (!isset($info[$name])) continue;
+        $counts[$name] = $info[$name]['count'] ?? 0;
+        $dates[$name] = gbif_day_counts($info[$name], $toDate ?: $today);
+        // GBIF lists at most 1000 dates, those with the most records first. Where there are more
+        // (birds around Seoul) the newest could be missing: ask again for the last year only.
+        if (count($info[$name]['facets'][0]['counts'] ?? []) >= 1000) {
+            $yearAgo = date('Y-m-d', strtotime(($toDate ?: $today) . ' -1 year'));
+            $again[$name] = $urls[$name] . '&limit=0&facet=eventDate&facetLimit=1000&eventDate='
+                . urlencode(max($yearAgo, $fromDate ?: '') . ',' . ($toDate ?: $today));
+        }
+    }
+    foreach (gbif_get_all($again, $deadline) as $name => $year) {
+        if ($year) $dates[$name] = gbif_day_counts($year, $toDate ?: $today) + $dates[$name];
+        else $partial = true;
+    }
+
+    // Step 2: how many records of the list each part gets
+    $shares = gbif_shares($counts, $limit);
+
+    // Step 3: load the newest records of each part. Three times as many as its share (at most 100),
+    // so there are different species to choose from; all requests at the same time.
+    $requests = [];
+    foreach ($shares as $name => $share) {
+        if (!$share) continue;
+        $want = count($taxonKeys) === 1 ? $share : max($share, min(100, 3 * $share));
+        if ($counts[$name] <= $want) {   // few records: simply all of them
+            $requests += gbif_pages("$name|all", $urls[$name] . $period, $counts[$name]);
+            continue;
+        }
+        // Go back day by day until there are enough records. GBIF's order inside a request does not
+        // matter then: every day is loaded completely, except the oldest one.
+        krsort($dates[$name]);
+        $have = 0;
+        $newer = null;   // the oldest day that is loaded completely
+        foreach ($dates[$name] as $day => $n) {
+            if ($have + $n > $want) {
+                $requests += gbif_pages("$name|day", $urls[$name] . "&eventDate=$day", $want - $have);
                 break;
             }
-            if (!empty($json['rejected'])) return ['error' => $json['error']];
-            // GBIF unreachable: return sample fallback (NFR-04)
-            return [
-                'error'     => $json['error'],
-                'fallback'  => true,
-                'results'   => gbif_sample_fallback($lat, $lng),
-                'count'     => 5,
-            ];
+            $have += $n;
+            $newer = $day;
         }
-        if (!empty($json['partial'])) $partial = true;   // a page of records is missing
-        // The open request counts every record, the windows only their own part
-        $total = $open ? ($json['count'] ?? 0) : $total + ($json['count'] ?? 0);
-        foreach ($json['results'] ?? [] as $r) $results[$r['key'] ?? count($results)] ??= $r;   // no repeats
-        if ($rest) break;
+        if ($newer) $requests += gbif_pages("$name|new", $urls[$name] . '&eventDate=' . urlencode($newer . ',' . ($toDate ?: $today)), $have);
+        // Not enough records with a date (55 of 93 deer records near Ulsan have none): ask without
+        // dates too. That can repeat records, so ask for enough to cover them; repeats are removed below.
+        if (array_sum($dates[$name]) < $want) {
+            $requests += gbif_pages("$name|rest", $urls[$name] . $period, min($counts[$name], $want + $have));
+        }
     }
-    // Within a window GBIF's order is not by date either, so sort the whole list (records
-    // without a date go last) and keep the number of records asked for
-    $results = array_values($results);
-    usort($results, fn($a, $b) => strcmp($b['eventDate'] ?? '', $a['eventDate'] ?? ''));
-    return ['count' => $total, 'results' => array_slice($results, 0, $limit), 'partial' => $partial];
+    $records = [];
+    foreach (gbif_get_all($requests, $deadline) as $id => $answer) {
+        if (!$answer) { $partial = true; continue; }
+        $name = explode('|', $id)[0];
+        foreach ($answer['results'] ?? [] as $r) $records[$name][$r['key']] = $r;   // no repeats
+    }
+    $results = [];
+    foreach ($records as $name => $list) array_push($results, ...array_slice(gbif_mix_species($list), 0, $shares[$name]));
+
+    // The whole list newest first; records without a date go last
+    usort($results, 'gbif_newer');
+    return ['count' => $info['all']['count'] ?? array_sum($counts), 'results' => $results, 'partial' => $partial];
 }
 
-// The date windows of a sightings search, newest first, as GBIF eventDate ranges ("from,to"; "*"
-// leaves the start open). Without From/To dates: the last month, then the rest of the last year,
-// then all older records (the open request at the end also counts records without a date).
-// With a From and/or To date (#20, 17 Nov): windows that double in size going back from the To
-// date (1, 1, 2, 4, 8 … months) until the From date. One big window of 11 months returned the
-// oldest records first, so a search for 2024 showed only January.
-function gbif_date_windows(?string $fromDate, ?string $toDate): array
+// For sorting: the newer record first, records without a date last
+function gbif_newer(array $a, array $b): int
 {
-    $end = $toDate ?: date('Y-m-d');
-    $steps = ($fromDate || $toDate) ? [1, 1, 2, 4, 8, 16, 32, 64] : [1, 11];
-    $windows = [];
-    $upper = $end;
-    $months = 0;
-    foreach ($steps as $step) {
-        $months += $step;
-        $lower = date('Y-m-d', strtotime("-$months month", strtotime($end)));
-        if ($fromDate && $lower <= $fromDate) {
-            $windows[] = $fromDate . ',' . $upper;   // reached the From date: last window
-            return $windows;
-        }
-        $windows[] = date('Y-m-d', strtotime('+1 day', strtotime($lower))) . ',' . $upper;
-        $upper = $lower;
+    return strcmp($b['eventDate'] ?? '', $a['eventDate'] ?? '');
+}
+
+// Shares a list of $limit places between the groups: the same number each; what a small group does
+// not need goes to the others. [mammals 399, birds 5562, reptiles 8], 75 -> [34, 33, 8]
+function gbif_shares(array $counts, int $limit): array
+{
+    asort($counts);   // smallest group first
+    $shares = [];
+    $left = count($counts);
+    foreach ($counts as $name => $count) {
+        $shares[$name] = min($count, intdiv($limit, $left));
+        $limit -= $shares[$name];
+        $left--;
     }
-    // Everything older, but not before the From date: a From date more than 10 years back was
-    // ignored here, so its total also counted older records (18 Nov)
-    $windows[] = ($fromDate ?: '*') . ',' . $upper;
-    return $windows;
+    return $shares;
+}
+
+// The newest record of every species first, then the second newest of every species, and so on, so
+// one common animal (92 water deer) does not push the others out of the list
+function gbif_mix_species(array $records): array
+{
+    usort($records, 'gbif_newer');
+    $seen = $rounds = [];
+    foreach ($records as $r) {
+        $species = $r['speciesKey'] ?? $r['scientificName'] ?? '';
+        $seen[$species] = ($seen[$species] ?? 0) + 1;
+        $rounds[$seen[$species]][] = $r;
+    }
+    return array_merge(...array_values($rounds));
+}
+
+// A GBIF eventDate facet as [day => number of records], up to the last day. "2026-06-11T10:25" counts
+// for its day; dates without a day ("2019") are left out and treated like records without a date.
+function gbif_day_counts(array $answer, string $lastDay): array
+{
+    $days = [];
+    foreach ($answer['facets'][0]['counts'] ?? [] as $c) {
+        $day = substr($c['name'], 0, 10);
+        if (preg_match('/^\d{4}-\d\d-\d\d(T[^\/]*)?$/', $c['name']) && $day <= $lastDay) $days[$day] = ($days[$day] ?? 0) + $c['count'];
+    }
+    return $days;
+}
+
+// The requests for $want records of one search: pages of 300, the most GBIF sends at once
+function gbif_pages(string $id, string $url, int $want): array
+{
+    $pages = [];
+    for ($offset = 0; $offset < $want; $offset += 300) {
+        $pages["$id|$offset"] = $url . '&limit=' . min(300, $want - $offset) . '&offset=' . $offset;
+    }
+    return $pages;
+}
+
+// Several GBIF requests at the same time; the ones that fail are tried once more
+function gbif_get_all(array $urls, float $deadline): array
+{
+    if (!$urls) return [];
+    $seconds = fn() => (int)floor($deadline - microtime(true));
+    if ($seconds() < 3) return array_map(fn() => null, $urls);
+    $answers = gbif_get_many($urls, min(25, $seconds()));
+    $failed = array_filter($urls, fn($id) => $answers[$id] === null, ARRAY_FILTER_USE_KEY);
+    if ($failed && $seconds() > 4) {
+        sleep(1);
+        $answers = array_replace($answers, gbif_get_many($failed, $seconds()));
+    }
+    return $answers;
 }
 
 // The sighting of these animals in South Korea that is nearest to a place (24 Nov), for an animal

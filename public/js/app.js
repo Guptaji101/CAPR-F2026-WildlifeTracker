@@ -35,13 +35,14 @@ const state = {
 
 // Animal groups: filter keys (GBIF taxon keys), map colour and icon.
 // GBIF splits reptiles into Squamata, Testudines and Crocodylia, so all three are used.
+// keys: GBIF classes and phyla, the same as ANIMAL_GROUP_KEYS in includes/gbif.php
 const GROUPS = {
     mammals:       { label: 'Mammals',       color: '#f28c1b', bg: '#fdebd3', text: '#b45309', icon: 'fa-paw',  keys: [359] },
     birds:         { label: 'Birds',         color: '#1d7fe0', bg: '#dbeafe', text: '#1d4ed8', icon: 'fa-dove', keys: [212] },
     reptiles:      { label: 'Reptiles',      color: '#43a047', bg: '#dcfce7', text: '#15803d', icon: 'fa-dragon', keys: [11592253, 11418114, 11493978] },
     amphibians:    { label: 'Amphibians',    color: '#8b3fd9', bg: '#ede4fb', text: '#6d28d9', icon: 'fa-frog', keys: [131] },
-    fish:          { label: 'Fish',          color: '#17a2c6', bg: '#d7f1f8', text: '#0e7490', icon: 'fa-fish', keys: [204, 121] },
-    invertebrates: { label: 'Invertebrates', color: '#e03131', bg: '#fde2e2', text: '#b91c1c', icon: 'fa-bug', keys: [54, 52, 42, 43, 50] },
+    fish:          { label: 'Fish',          color: '#17a2c6', bg: '#d7f1f8', text: '#0e7490', icon: 'fa-fish', keys: [204, 121, 119, 11881065] },
+    invertebrates: { label: 'Invertebrates', color: '#e03131', bg: '#fde2e2', text: '#b91c1c', icon: 'fa-bug', keys: [54, 52, 42, 43, 50, 53, 108, 105, 5967481, 55, 110, 91, 64, 74, 22, 5959089, 14, 63, 51, 5963150, 75, 356, 207] },
 };
 Object.keys(GROUPS).forEach(g => state.groups.add(g));
 
@@ -1154,6 +1155,46 @@ function recover(action) {
     }
 }
 
+// Different animals recorded at the very same spot covered each other (near Ulsan 9 mammals, so the
+// water deer could not be seen, 15 Dec). The first species stays on the spot; the pin of every other
+// species moves to the nearest free place around it, in rings of 6, 12 and 18 places. Only the
+// picture moves, by some pixels; the coordinates stay exact. Done again after every zoom.
+const PIN_PLACES = [1, 2, 3].flatMap(ring => Array.from({ length: ring * 6 }, (_, i) => {
+    const angle = i / (ring * 6) * 2 * Math.PI;
+    return [Math.round(Math.cos(angle) * ring * 32), Math.round(Math.sin(angle) * ring * 32)];
+}));
+function spreadPins() {
+    const taken = [];    // where pins are on the screen
+    const places = {};   // the place of each species at each spot: the same species shares one pin place
+    const waiting = [];  // species that still need a place
+    const firstAt = {};
+    state.markers.forEach((marker, i) => {
+        if (!marker) return;
+        const r = state.sightings[i];
+        const spot = `${r.lat.toFixed(4)},${r.lng.toFixed(4)}`;
+        const id = marker.placeId = `${spot} ${r.speciesKey || r.scientificName}`;
+        if (places[id]) return;
+        places[id] = [0, 0];
+        const point = map.latLngToLayerPoint(marker.getLatLng());
+        if (firstAt[spot]) waiting.push([id, point]);
+        else { firstAt[spot] = true; taken.push(point); }
+    });
+    for (const [id, p] of waiting) {
+        const free = PIN_PLACES.find(([x, y]) => !taken.some(t => Math.hypot(t.x - p.x - x, t.y - p.y - y) < 24)) || [0, 0];
+        places[id] = free;
+        taken.push({ x: p.x + free[0], y: p.y + free[1] });
+    }
+    state.markers.forEach(marker => {
+        const el = marker?.getElement();
+        if (!el) return;
+        const [x, y] = places[marker.placeId];
+        el.style.marginLeft = `${x - 4}px`;    // 4 and 30: the tip of the pin (iconAnchor below)
+        el.style.marginTop = `${y - 30}px`;
+        marker.options.icon.options.tooltipAnchor = [x, y];
+    });
+}
+map.on('zoomend', spreadPins);
+
 function renderMarkers() {
     state.markers.forEach(m => map.removeLayer(m));
     state.markers = [];
@@ -1180,6 +1221,7 @@ function renderMarkers() {
         marker.on('click', () => selectSighting(index, { fly: false, reveal: true }));
         state.markers.push(marker);
     });
+    spreadPins();
 }
 
 function renderTable(emptyMessage, recover = false) {
@@ -1190,8 +1232,8 @@ function renderTable(emptyMessage, recover = false) {
 
     setText('page-info', total ? `Showing ${start + 1}–${end} of ${total}` : 'Showing 0 of 0');
 
-    // An area often has thousands of records but only the chosen number is loaded, so with all
-    // groups ticked the most-recorded groups (birds, insects) can crowd out the rest
+    // An area often has thousands of records but only the chosen number is loaded, shared
+    // fairly between the ticked groups (gbif_shares in gbif.php)
     const note = $('records-note');
     note.hidden = !(total && state.total > total);
     if (!note.hidden) note.textContent = `Showing ${total} of ${state.total.toLocaleString()} records in ${state.koreaView ? 'South Korea' : 'this area'}. `
@@ -1199,7 +1241,7 @@ function renderTable(emptyMessage, recover = false) {
             ? '1000 is the most one search can show: tick fewer animal groups or choose a smaller radius.'
             // With one animal picked, all records are that animal: "other animals" made no sense (18 Nov)
             : state.speciesFilter ? 'Choose more records to see more of them.'
-            : 'To see other animals, tick fewer animal groups or choose more records.');
+            : 'They are recent sightings from every ticked animal group. Choose more records to see more animals.');
     $('page-prev').disabled = state.page === 0;
     $('page-next').disabled = end >= total;
 

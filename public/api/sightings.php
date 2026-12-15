@@ -58,15 +58,15 @@ if ($from && $to && $from > $to) {
 // few hours.)
 // ("sightings7": cleaner place names and no records with flagged coordinates since 16 Nov, no
 // eBird location numbers since 17 Nov; "sightings8": right totals with an old From date
-// since 18 Nov; "sightings9": only complete answers since 12 Dec; older cached answers are not
-// reused)
+// since 18 Nov; "sightings9": only complete answers since 12 Dec; "sightings10": every animal
+// group has its share since 15 Dec; older cached answers are not reused)
 // nearest=1 (24 Nov, an animal search): if nothing is found inside the radius, the answer also says
 // where the nearest sighting of that animal is, or null when no sighting in South Korea has a location
 $nearest  = !empty($_GET['nearest']) && $taxa;
 // korea=1 ("See … on the map" in the Encyclopedia): the animal in all of South Korea, whatever the
 // place and radius. Only for an animal search (taxa).
 $allKorea = !empty($_GET['korea']) && $taxa;
-$cacheKey = 'sightings9:' . json_encode([...($allKorea ? ['KR'] : [$lat, $lng, $radius]), $taxa, $from, $to, $limit])
+$cacheKey = 'sightings10:' . json_encode([...($allKorea ? ['KR'] : [$lat, $lng, $radius]), $taxa, $from, $to, $limit])
     . ($nearest ? ':nearest2' : '');
 if ($cached = cache_get($cacheKey, 6 * 3600)) {
     echo json_encode($cached);
