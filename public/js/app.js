@@ -1157,9 +1157,11 @@ function recover(action) {
 
 // Different animals recorded at the very same spot covered each other (near Ulsan 9 mammals, so the
 // water deer could not be seen, 15 Dec). The first species stays on the spot; the pin of every other
-// species moves to the nearest free place around it, in rings of 6, 12 and 18 places. Only the
+// species moves to the nearest free place around it, in rings of 6 and 12 places. Only the
 // picture moves, by some pixels; the coordinates stay exact. Done again after every zoom.
-const PIN_PLACES = [1, 2, 3].flatMap(ring => Array.from({ length: ring * 6 }, (_, i) => {
+// Zoomed out, those pixels would be many kilometres (pins stood in the sea), so the pins then go
+// back to their exact spot, and a moved pin never leaves the search circle.
+const PIN_PLACES = [1, 2].flatMap(ring => Array.from({ length: ring * 6 }, (_, i) => {
     const angle = i / (ring * 6) * 2 * Math.PI;
     return [Math.round(Math.cos(angle) * ring * 32), Math.round(Math.sin(angle) * ring * 32)];
 }));
@@ -1168,6 +1170,11 @@ function spreadPins() {
     const places = {};   // the place of each species at each spot: the same species shares one pin place
     const waiting = [];  // species that still need a place
     const firstAt = {};
+    // The search circle on the screen. All of South Korea has no circle: there the zoom decides.
+    const center = map.latLngToLayerPoint([state.currentLat, state.currentLng]);
+    const circle = state.koreaView ? Infinity
+        : center.y - map.latLngToLayerPoint([state.currentLat + state.radiusKm / 111.2, state.currentLng]).y;
+    const spread = state.koreaView ? map.getZoom() >= 11 : circle >= 100;   // pixels
     state.markers.forEach((marker, i) => {
         if (!marker) return;
         const r = state.sightings[i];
@@ -1176,11 +1183,12 @@ function spreadPins() {
         if (places[id]) return;
         places[id] = [0, 0];
         const point = map.latLngToLayerPoint(marker.getLatLng());
-        if (firstAt[spot]) waiting.push([id, point]);
-        else { firstAt[spot] = true; taken.push(point); }
+        if (!firstAt[spot]) { firstAt[spot] = true; taken.push(point); }
+        else if (spread) waiting.push([id, point]);
     });
     for (const [id, p] of waiting) {
-        const free = PIN_PLACES.find(([x, y]) => !taken.some(t => Math.hypot(t.x - p.x - x, t.y - p.y - y) < 24)) || [0, 0];
+        const free = PIN_PLACES.find(([x, y]) => Math.hypot(p.x + x - center.x, p.y + y - center.y) < circle
+            && !taken.some(t => Math.hypot(t.x - p.x - x, t.y - p.y - y) < 24)) || [0, 0];
         places[id] = free;
         taken.push({ x: p.x + free[0], y: p.y + free[1] });
     }
