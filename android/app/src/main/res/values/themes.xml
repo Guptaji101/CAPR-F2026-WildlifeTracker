@@ -1,10 +1,7 @@
 <resources>
-    <style name="Theme.WildTrack" parent="Theme.Material3.Light.NoActionBar">
-        <item name="colorPrimary">@color/green_600</item>
-        <item name="colorPrimaryDark">@color/green_900</item>
-        <item name="colorAccent">@color/green_600</item>
+    <!-- The screens are drawn with Compose (ui/theme/Theme.kt); this theme is only the window. -->
+    <style name="Theme.WildTrack" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@color/green_900</item>
-        <item name="android:navigationBarColor">@color/white</item>
         <item name="android:windowBackground">@color/bg</item>
     </style>
 

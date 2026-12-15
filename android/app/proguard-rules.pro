@@ -1,1 +1,1 @@
-# WildTrack only uses standard Android and AndroidX classes; nothing extra to keep.
+# Release builds are not minified (see app/build.gradle.kts), so no rules are needed.
