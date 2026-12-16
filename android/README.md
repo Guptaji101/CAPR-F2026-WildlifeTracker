@@ -35,7 +35,7 @@ To test **Use my location** in the emulator: **⋮ (Extended controls) → Locat
 (37.5665, 126.9780) and press **Set location**.
 
 ## Tests
-`./gradlew testDebugUnitTest` runs 14 unit tests (ViewModels with a fake repository, the
+`./gradlew testDebugUnitTest` runs 17 unit tests (ViewModels with a fake repository, the
 repository with a fake API). GitHub Actions runs them and builds the APK on every change
 to this folder (Actions tab → "Android app" → Artifacts → `wildtrack-app`).
 

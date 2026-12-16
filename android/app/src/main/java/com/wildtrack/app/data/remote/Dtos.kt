@@ -64,3 +64,7 @@ data class IucnDto(val code: String? = null, val category: String? = null)
 
 @Serializable
 data class PlaceDto(val lat: Double, val lng: Double, val displayName: String? = null)
+
+/** One animal of korea-animals.json: k = GBIF species key, n = English name (may be missing). */
+@Serializable
+data class AnimalListEntryDto(val k: Long, val n: String? = null)

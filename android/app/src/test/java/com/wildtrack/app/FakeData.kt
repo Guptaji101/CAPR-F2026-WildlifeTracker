@@ -14,6 +14,12 @@ val waterDeer = Sighting(
     date = "2024-05-12", place = "Taehwa River, Ulsan",
 )
 
+val unnamedTit = Sighting(
+    id = 2, speciesKey = 6101070, name = "Parus cinereus", scientificName = "Parus cinereus",
+    group = AnimalGroup.BIRDS, imageUrl = null, imageCredit = null, lat = 35.5, lng = 129.3,
+    date = "2024-05-13", place = "Ulsan", hasCommonName = false,
+)
+
 val magpieSpecies = Species(
     key = 10704098, name = "Oriental Magpie", scientificName = "Pica serica", group = AnimalGroup.BIRDS,
     imageUrl = null, summary = "A bird of the crow family.", taxonomy = listOf("Class" to "Aves"),
@@ -27,7 +33,7 @@ class FakeRepository(var failing: Boolean = false) : WildTrackRepository {
     override suspend fun getSightings(place: Place, radiusKm: Int, groups: Set<AnimalGroup>): SightingsResult {
         sightingRequests += Triple(place, radiusKm, groups)
         if (failing) throw IOException("offline")
-        return SightingsResult(total = 1234, sightings = listOf(waterDeer), isSampleData = false)
+        return SightingsResult(total = 1234, sightings = listOf(waterDeer, unnamedTit), isSampleData = false)
     }
 
     override suspend fun getSpecies(speciesKey: Long): Species {
@@ -38,6 +44,11 @@ class FakeRepository(var failing: Boolean = false) : WildTrackRepository {
     override suspend fun getTopSpecies(group: AnimalGroup, count: Int): List<Species> {
         if (failing) throw IOException("offline")
         return listOf(magpieSpecies)
+    }
+
+    override suspend fun getCommonNames(speciesKeys: Collection<Long>): Map<Long, String> {
+        if (failing) throw IOException("offline")
+        return speciesKeys.filter { it == 6101070L }.associateWith { "Cinereous Tit" }
     }
 
     override suspend fun findPlace(query: String): Place {

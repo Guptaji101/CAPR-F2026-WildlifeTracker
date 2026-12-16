@@ -38,6 +38,7 @@ data class Sighting(
     val lng: Double?,
     val date: String?,
     val place: String?,
+    val hasCommonName: Boolean = true,   // false: name is still the scientific name
 )
 
 /** The result of one sightings search. */

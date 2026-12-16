@@ -1,6 +1,8 @@
 package com.wildtrack.app
 
 import com.wildtrack.app.data.NetworkWildTrackRepository
+import com.wildtrack.app.data.cleanName
+import com.wildtrack.app.data.remote.AnimalListEntryDto
 import com.wildtrack.app.data.model.AnimalGroup
 import com.wildtrack.app.data.model.Place
 import com.wildtrack.app.data.remote.FactsResponseDto
@@ -36,10 +38,23 @@ private class FakeApi : WildTrackApiService {
         )
     }
 
-    override suspend fun getSpecies(speciesKey: Long) = SpeciesDto(
-        speciesKey = speciesKey, species = "Pica serica", vernacularName = "Oriental Magpie",
-        kingdom = "Animalia", `class` = "Aves", order = "Passeriformes",
-    )
+    val speciesRequests = mutableListOf<Long>()
+
+    override suspend fun getSpecies(speciesKey: Long): SpeciesDto {
+        speciesRequests += speciesKey
+        return when (speciesKey) {
+            // a GBIF name with extra groups after ";", in lower case
+            50L -> SpeciesDto(speciesKey = 50, species = "Chroicocephalus ridibundus", vernacularName = "black-headed gull; Gulls; Birds")
+            // only a Korean name
+            51L -> SpeciesDto(speciesKey = 51, species = "Hydropotes inermis", vernacularName = "고라니")
+            else -> SpeciesDto(
+                speciesKey = speciesKey, species = "Pica serica", vernacularName = "Oriental Magpie",
+                kingdom = "Animalia", `class` = "Aves", order = "Passeriformes",
+            )
+        }
+    }
+
+    override suspend fun getAnimalList() = listOf(AnimalListEntryDto(6101070, "Cinereous Tit"), AnimalListEntryDto(9, null))
 
     override suspend fun getTopSpecies(taxa: String) =
         TopSpeciesResponseDto(total = 10, species = listOf(TopSpeciesDto(1, 300), TopSpeciesDto(2, 200)))
@@ -91,6 +106,27 @@ class RepositoryTest {
     @Test
     fun placeNameIsTheFirstPartOfTheDisplayName() = runTest {
         assertEquals("Gyeongju", repository.findPlace("gyeongju").name)
+    }
+
+    @Test
+    fun englishNamesComeFromTheListFirstThenFromSpeciesDetails() = runTest {
+        val names = repository.getCommonNames(listOf(6101070L, 50L, 51L))
+        assertEquals("Cinereous Tit", names[6101070L])
+        assertEquals("Black-headed Gull", names[50L])
+        assertNull(names[51L])                              // only Korean: no English name
+        assertEquals(listOf(50L, 51L), api.speciesRequests.sorted())   // the list answered 6101070
+        repository.getCommonNames(listOf(50L))
+        assertEquals(2, api.speciesRequests.size)          // remembered: not asked again
+    }
+
+    @Test
+    fun namesAreCleanedLikeOnTheWebsite() {
+        assertEquals("Black-headed Gull", cleanName("black-headed gull; Gulls"))
+        assertEquals("Eurasian Tree Sparrow", cleanName("eurasian tree sparrow"))
+        assertEquals("Lord of the Flies", cleanName("lord of the flies"))
+        assertNull(cleanName("까치"))
+        assertNull(cleanName("Clogmia albipunctata", "Clogmia albipunctata"))   // the Latin name, not English
+        assertNull(cleanName("  "))
     }
 
     @Test

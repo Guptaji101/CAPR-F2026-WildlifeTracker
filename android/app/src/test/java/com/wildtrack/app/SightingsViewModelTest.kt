@@ -27,7 +27,16 @@ class SightingsViewModelTest {
         assertTrue(load is SightingsLoadState.Success)
         load as SightingsLoadState.Success
         assertEquals(1234L, load.total)
-        assertEquals("Chinese Water Deer", load.sightings.single().name)
+        assertEquals("Chinese Water Deer", load.sightings.first().name)
+    }
+
+    @Test
+    fun englishNamesAreFilledInAfterLoading() {
+        val load = SightingsViewModel(FakeRepository()).uiState.value.load as SightingsLoadState.Success
+        val tit = load.sightings.single { it.id == 2L }
+        assertEquals("Cinereous Tit", tit.name)
+        assertEquals("Parus cinereus", tit.scientificName)
+        assertTrue(tit.hasCommonName)
     }
 
     @Test

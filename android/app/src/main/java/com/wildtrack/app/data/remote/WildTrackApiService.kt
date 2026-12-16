@@ -31,6 +31,13 @@ interface WildTrackApiService {
     @GET("encyclopedia.php?action=facts")
     suspend fun getFacts(@Query("speciesKey") speciesKey: Long): FactsResponseDto
 
+    /**
+     * English names of the 2000 animals with the most records in South Korea
+     * (public/data/korea-animals.json, the same list the website uses).
+     */
+    @GET("../data/korea-animals.json")
+    suspend fun getAnimalList(): List<AnimalListEntryDto>
+
     /** A place name in South Korea ("Busan", "Seoraksan", "부산") turned into coordinates. */
     @GET("geocode.php")
     suspend fun findPlace(@Query("q") query: String): PlaceDto

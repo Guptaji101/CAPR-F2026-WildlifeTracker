@@ -83,7 +83,31 @@ class SightingsViewModel(private val repository: WildTrackRepository) : ViewMode
                 SightingsLoadState.Error(e.toUserMessage())
             }
             _uiState.update { it.copy(load = load) }
+            if (load is SightingsLoadState.Success) fillCommonNames(load)
         }
+    }
+
+    /**
+     * GBIF records rarely carry an English name, so the list is shown first with the
+     * scientific names, and the English names are filled in as soon as they are known.
+     */
+    private suspend fun fillCommonNames(load: SightingsLoadState.Success) {
+        val missing = load.sightings.filter { !it.hasCommonName }.mapNotNull { it.speciesKey }
+        if (missing.isEmpty()) return
+        val names = try {
+            repository.getCommonNames(missing)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return   // the scientific names stay; not worth an error message
+        }
+        if (names.isEmpty()) return
+        val named = load.copy(sightings = load.sightings.map { s ->
+            val english = s.speciesKey?.let(names::get)
+            if (s.hasCommonName || english == null) s else s.copy(name = english, hasCommonName = true)
+        })
+        // Only if this search is still the one on screen
+        _uiState.update { if (it.load === load) it.copy(load = named) else it }
     }
 
     fun selectPlace(place: Place) {
