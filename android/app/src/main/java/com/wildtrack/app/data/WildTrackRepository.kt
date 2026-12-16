@@ -99,7 +99,7 @@ class NetworkWildTrackRepository(
         loadNameList()
         // 2. The rest are asked from species.php, a few at a time (the same as the website)
         val limit = Semaphore(6)
-        speciesKeys.distinct().filter { it !in names }.map { key ->
+        speciesKeys.distinct().filter { !names.containsKey(it) }.map { key ->
             async {
                 limit.withPermit {
                     runCatching { rememberName(api.getSpecies(key)) }
